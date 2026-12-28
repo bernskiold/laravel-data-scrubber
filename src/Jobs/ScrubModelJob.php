@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Throwable;
 
 class ScrubModelJob implements ShouldQueue
 {
@@ -53,6 +54,9 @@ class ScrubModelJob implements ShouldQueue
      * (avoiding worker timeouts on large tables) and makes retries safe: a
      * failed job re-processes only its own chunk, starting after $afterId.
      *
+     * A record that fails is reported and skipped, so it cannot hold up the
+     * records after it. It stays pending, and the next run tries it again.
+     *
      * @param  class-string<Model&Scrubbable>  $modelClass
      * @param  mixed  $afterId  Only process records with a key greater than this
      */
@@ -93,7 +97,12 @@ class ScrubModelJob implements ShouldQueue
         $lastId = null;
         foreach ($records as $record) {
             /** @var Model&Scrubbable $record */
-            $record->scrub();
+            try {
+                $record->scrub();
+            } catch (Throwable $e) {
+                report($e);
+            }
+
             $lastId = $record->getKey();
         }
 

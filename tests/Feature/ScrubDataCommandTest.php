@@ -193,3 +193,12 @@ it('shows queue info in dry-run when async mode is enabled', function () {
     $model->refresh();
     expect($model->first_name)->toBe('John');
 });
+
+it('shows array values in a dry run', function () {
+    TestModel::retrieved(fn (TestModel $model) => $model->mergeCasts(['ssn' => 'array']));
+    TestModel::create(['ssn' => '["111","222"]'])->delete();
+
+    $this->artisan('data-scrubbing:scrub', ['--model' => 'TestModel', '--dry-run' => true])
+        ->expectsOutputToContain('ssn: ["111","222"] -> \'[REDACTED]\'')
+        ->assertSuccessful();
+});

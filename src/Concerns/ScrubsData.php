@@ -30,7 +30,9 @@ trait ScrubsData
      * Scrub the model's PII/sensitive data.
      *
      * Applies the scrubbing strategies defined in scrubbableFields()
-     * and optionally updates the scrub timestamp.
+     * and optionally updates the scrub timestamp. The save and the listeners of
+     * the Scrubbed event share a transaction, so when a listener fails the
+     * record stays pending and the next run tries it again.
      */
     public function scrub(): bool
     {
@@ -61,13 +63,15 @@ trait ScrubsData
             $this->{$options->timestampColumn} = now();
         }
 
-        $saved = $this->save();
+        return $this->getConnection()->transaction(function () use ($scrubbedFields): bool {
+            $saved = $this->save();
 
-        if ($saved) {
-            Scrubbed::dispatch($this, $scrubbedFields);
-        }
+            if ($saved) {
+                Scrubbed::dispatch($this, $scrubbedFields);
+            }
 
-        return $saved;
+            return $saved;
+        });
     }
 
     /**

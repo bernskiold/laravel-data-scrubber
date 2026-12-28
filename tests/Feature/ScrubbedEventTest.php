@@ -160,3 +160,15 @@ it('allows listening to the event', function () {
     expect($receivedEvent->scrubbedFields)->toHaveKeys(['email', 'first_name', 'last_name']);
     expect($receivedEvent->field('email'))->toBeInstanceOf(ScrubbedField::class);
 });
+
+it('leaves the record pending when a listener fails', function () {
+    Event::listen(Scrubbed::class, fn () => throw new RuntimeException('Listener failed'));
+
+    $model = TestModel::create(['email' => 'john@example.com']);
+    $model->delete();
+
+    expect(fn () => $model->scrub())->toThrow(RuntimeException::class);
+
+    expect($model->fresh()->email)->toBe('john@example.com')
+        ->and((new TestModel)->pendingScrubbableQuery()->count())->toBe(1);
+});

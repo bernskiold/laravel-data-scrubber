@@ -7,6 +7,8 @@ use Bernskiold\LaravelDataScrubber\Jobs\ScrubModelJob;
 use Bernskiold\LaravelDataScrubber\Services\ModelDiscoveryService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
+use Stringable;
+use Throwable;
 
 use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\info;
@@ -158,8 +160,8 @@ class ScrubDataCommand extends Command
                 $this->line("  Record ID: {$record->getKey()}");
 
                 foreach ($preview as $field => $data) {
-                    $current = is_null($data['current']) ? 'NULL' : "'{$data['current']}'";
-                    $scrubbed = is_null($data['scrubbed']) ? 'NULL' : "'{$data['scrubbed']}'";
+                    $current = $this->formatValue($data['current']);
+                    $scrubbed = $this->formatValue($data['scrubbed']);
                     $this->line("    {$field}: {$current} -> {$scrubbed} ({$data['strategy']})");
                 }
             }
@@ -171,6 +173,19 @@ class ScrubDataCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Format a field value for the dry run. Casts can return arrays, enums and
+     * other values that do not convert to a string.
+     */
+    protected function formatValue(mixed $value): string
+    {
+        return match (true) {
+            $value === null => 'NULL',
+            is_scalar($value), $value instanceof Stringable => "'{$value}'",
+            default => (string) json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        };
     }
 
     /**
@@ -264,7 +279,7 @@ class ScrubDataCommand extends Command
                     try {
                         $record->scrub();
                         $scrubbed++;
-                    } catch (\Exception $e) {
+                    } catch (Throwable $e) {
                         $errors[] = [
                             'model' => get_class($record),
                             'id' => $record->getKey(),
