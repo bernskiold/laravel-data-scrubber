@@ -14,6 +14,20 @@ use Illuminate\Support\Collection;
 class ActivityLogScrubber
 {
     /**
+     * The LogsActivity trait in each supported version of the activity log (v4, v5).
+     */
+    protected const LOGS_ACTIVITY_TRAITS = [
+        'Spatie\Activitylog\Traits\LogsActivity',
+        'Spatie\Activitylog\Models\Concerns\LogsActivity',
+    ];
+
+    /**
+     * The columns that can hold tracked changes: v4 keeps them in properties,
+     * v5 in attribute_changes.
+     */
+    protected const CHANGE_COLUMNS = ['properties', 'attribute_changes'];
+
+    /**
      * The Activity model class to use.
      *
      * @var class-string
@@ -21,7 +35,7 @@ class ActivityLogScrubber
     protected string $activityModel;
 
     /**
-     * The property keys to scrub within the properties JSON column.
+     * The keys to scrub within the JSON columns that hold tracked changes.
      *
      * @var array<string>
      */
@@ -31,6 +45,14 @@ class ActivityLogScrubber
     {
         $this->activityModel = config('activitylog.activity_model', 'Spatie\Activitylog\Models\Activity');
         $this->propertyKeys = config('data-scrubber.activity_log.property_keys', ['old', 'attributes']);
+    }
+
+    /**
+     * Check if the model uses the LogsActivity trait of a supported activity log version.
+     */
+    public static function logsActivity(object $model): bool
+    {
+        return array_intersect(self::LOGS_ACTIVITY_TRAITS, class_uses_recursive($model)) !== [];
     }
 
     /**
@@ -90,8 +112,14 @@ class ActivityLogScrubber
     {
         $activityClass = $this->activityModel;
 
+        // v5 can hold new records in memory until the request or job ends.
+        if (class_exists('Spatie\Activitylog\Support\ActivityBuffer')) {
+            app('Spatie\Activitylog\Support\ActivityBuffer')->flush();
+        }
+
         return $activityClass::query()
-            ->where('subject_type', $model->getMorphClass())
+            // Records from before a morph map was added hold the class name.
+            ->whereIn('subject_type', array_unique([$model->getMorphClass(), $model::class]))
             ->where('subject_id', $model->getKey())
             ->get();
     }
@@ -107,44 +135,28 @@ class ActivityLogScrubber
      */
     protected function scrubActivity(Model $activity, ScrubbableFields $scrubbableFields, Model $model): bool
     {
-        $properties = $activity->properties;
+        foreach (self::CHANGE_COLUMNS as $column) {
+            $values = $activity->getAttribute($column);
 
-        // Handle null or empty properties
-        if ($properties === null || (is_countable($properties) && count($properties) === 0)) {
-            return false;
-        }
-
-        // Convert to array if it's a Collection
-        $propertiesArray = $properties instanceof Collection
-            ? $properties->toArray()
-            : (array) $properties;
-
-        $modified = false;
-
-        foreach ($this->propertyKeys as $key) {
-            if (! array_key_exists($key, $propertiesArray)) {
+            if ($values === null) {
                 continue;
             }
 
-            $keyData = $propertiesArray[$key];
-            if (! is_array($keyData)) {
-                continue;
+            $values = $values instanceof Collection ? $values->toArray() : (array) $values;
+            $scrubbed = $values;
+
+            foreach ($this->propertyKeys as $key) {
+                if (is_array($values[$key] ?? null)) {
+                    $scrubbed[$key] = $this->scrubPropertyData($values[$key], $scrubbableFields, $model);
+                }
             }
 
-            $scrubbedData = $this->scrubPropertyData($keyData, $scrubbableFields, $model);
-
-            if ($scrubbedData !== $keyData) {
-                $propertiesArray[$key] = $scrubbedData;
-                $modified = true;
+            if ($scrubbed !== $values) {
+                $activity->setAttribute($column, $scrubbed);
             }
         }
 
-        if ($modified) {
-            $activity->properties = $propertiesArray;
-            $activity->save();
-        }
-
-        return $modified;
+        return $activity->isDirty() && $activity->save();
     }
 
     /**

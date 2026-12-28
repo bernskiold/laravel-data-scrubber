@@ -147,7 +147,8 @@ return [
         // The description text logged for each scrub operation
         'description' => 'Record data was scrubbed',
 
-        // Property keys within the JSON 'properties' column that contain model data
+        // Keys within the JSON columns that contain model data: 'properties' in
+        // activitylog v4, 'attribute_changes' in v5
         'property_keys' => ['old', 'attributes'],
     ],
 

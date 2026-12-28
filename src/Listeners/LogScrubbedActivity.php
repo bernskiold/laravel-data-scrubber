@@ -3,6 +3,7 @@
 namespace Bernskiold\LaravelDataScrubber\Listeners;
 
 use Bernskiold\LaravelDataScrubber\Events\Scrubbed;
+use Bernskiold\LaravelDataScrubber\Services\ActivityLogScrubber;
 
 class LogScrubbedActivity
 {
@@ -14,7 +15,7 @@ class LogScrubbedActivity
         }
 
         // Check if the model uses the LogsActivity trait
-        if (! in_array('Spatie\Activitylog\Traits\LogsActivity', class_uses_recursive($event->model))) {
+        if (! ActivityLogScrubber::logsActivity($event->model)) {
             return;
         }
 
