@@ -17,12 +17,23 @@ use Spatie\Activitylog\Support\LogOptions as LogOptionsV5;
 use Spatie\Activitylog\Traits\LogsActivity as LogsActivityV4;
 
 // The classes moved between v4 and v5 of the activity log. The tests run on both.
-class_alias(trait_exists(LogsActivityV5::class) ? LogsActivityV5::class : LogsActivityV4::class, 'LogsActivityAlias');
 class_alias(class_exists(LogOptionsV5::class) ? LogOptionsV5::class : LogOptionsV4::class, 'LogOptionsAlias');
+
+if (trait_exists(LogsActivityV5::class)) {
+    trait LogsTestActivity
+    {
+        use LogsActivityV5;
+    }
+} else {
+    trait LogsTestActivity
+    {
+        use LogsActivityV4;
+    }
+}
 
 class LoggedTestModel extends TestModel
 {
-    use LogsActivityAlias;
+    use LogsTestActivity;
 
     public function getActivitylogOptions(): LogOptionsAlias
     {
