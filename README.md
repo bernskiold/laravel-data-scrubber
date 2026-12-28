@@ -354,7 +354,7 @@ return [
 
 #### How records are processed
 
-When scrubbing asynchronously, each queued job scrubs a single chunk (`chunk_size`) of records and, if more remain, dispatches a follow-up job for the next chunk. This keeps individual jobs small on large tables and makes retries safe — a failed job only re-processes its own chunk.
+When scrubbing asynchronously, each queued job scrubs a single chunk (`chunk_size`) of records and, if more remain, dispatches a follow-up job for the next chunk. This keeps individual jobs small on large tables and makes retries safe — a failed job only re-processes its own chunk. When a single record fails, the job reports the exception, continues with the other records and leaves the failed record for the next run.
 
 The command and jobs only ever operate on records returned by your `scrubbableQuery()`, further narrowed to those that have **not** already been scrubbed (when timestamp logging is enabled). This guards non-idempotent strategies such as `HashStrategy` against being applied twice on retries or repeated runs.
 
@@ -374,9 +374,11 @@ public function getScrubOptions(): ScrubOptions
 
 When a model is scrubbed, the package dispatches a `Scrubbed` event. You can register listeners for this event to perform additional actions such as notifying external systems, clearing caches, or triggering other workflows.
 
+Listeners run in the same database transaction as the scrub. When a listener throws, the scrub is rolled back and the record stays pending for the next run. Queued listeners should implement `ShouldQueueAfterCommit`, so they never run for a scrub that was rolled back.
+
 ### Activity Log Integration (Optional)
 
-If you have [Spatie Activity Log](https://github.com/spatie/laravel-activitylog) installed, the package provides two optional listeners for different purposes.
+If you have [Spatie Activity Log](https://github.com/spatie/laravel-activitylog) v4 or v5 installed, the package provides two optional listeners for different purposes.
 
 #### Logging Scrub Activity
 
@@ -413,7 +415,7 @@ You can customize the event name and description in your config:
 
 #### Scrubbing Activity Log Entries
 
-Activity logs often store PII in their `properties` JSON column (e.g., old/new attribute values). To automatically scrub this data when a model is scrubbed, register the `ScrubActivityLogListener`:
+Activity logs often store PII as old and new attribute values (in the `properties` column in v4, and `attribute_changes` in v5). Scrubbing a model that logs its changes also logs the values it removes. To automatically scrub this data when a model is scrubbed, register the `ScrubActivityLogListener`:
 
 ```php
 use Bernskiold\LaravelDataScrubber\Events\Scrubbed;
@@ -426,7 +428,7 @@ protected $listen = [
 ];
 ```
 
-This listener will scrub the configured property keys (default: `old` and `attributes`) in all activity log entries for the scrubbed model, using the same strategies defined in `scrubbableFields()`.
+This listener will scrub the configured keys (default: `old` and `attributes`) in all activity log entries for the scrubbed model, using the same strategies defined in `scrubbableFields()`.
 
 You can customize which property keys are scrubbed in your config:
 

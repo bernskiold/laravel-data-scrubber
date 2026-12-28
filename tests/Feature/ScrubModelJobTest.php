@@ -3,6 +3,7 @@
 use Bernskiold\LaravelDataScrubber\Jobs\ScrubModelJob;
 use Bernskiold\LaravelDataScrubber\Tests\Fixtures\TestModel;
 use Bernskiold\LaravelDataScrubber\Tests\Fixtures\TestModelUnfilteredQuery;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 
 beforeEach(function () {
@@ -185,4 +186,24 @@ it('handles empty result set gracefully', function () {
 
     // Should not throw
     expect(true)->toBeTrue();
+});
+
+it('reports a record that fails and still scrubs the ones after it', function () {
+    Exceptions::fake();
+    config(['data-scrubber.queue.chunk_size' => 2]);
+
+    $ids = collect(range(1, 5))->map(function (int $i) {
+        $model = TestModel::create(['email' => "user{$i}@example.com"]);
+        $model->delete();
+
+        return $model->id;
+    });
+
+    // Fails the second record, which is also the last one of the first chunk.
+    TestModel::saving(fn (TestModel $model) => $model->id === $ids[1] ? throw new RuntimeException('Cannot save') : null);
+
+    ScrubModelJob::dispatch(TestModel::class);
+
+    Exceptions::assertReportedCount(1);
+    expect(TestModel::onlyTrashed()->whereNull('scrubbed_at')->pluck('id')->all())->toBe([$ids[1]]);
 });

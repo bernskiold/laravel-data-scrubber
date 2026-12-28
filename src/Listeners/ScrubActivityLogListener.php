@@ -20,7 +20,7 @@ class ScrubActivityLogListener
         }
 
         // Check if the model uses the LogsActivity trait
-        if (! $this->modelLogsActivity($event->model)) {
+        if (! ActivityLogScrubber::logsActivity($event->model)) {
             return;
         }
 
@@ -31,16 +31,5 @@ class ScrubActivityLogListener
 
         // Delegate to the scrubber service
         $this->scrubber->scrub($event->model);
-    }
-
-    /**
-     * Check if the model uses the LogsActivity trait.
-     */
-    protected function modelLogsActivity(object $model): bool
-    {
-        return in_array(
-            'Spatie\Activitylog\Traits\LogsActivity',
-            class_uses_recursive($model)
-        );
     }
 }
