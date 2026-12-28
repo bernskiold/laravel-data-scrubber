@@ -44,6 +44,10 @@ class LoggedTestModel extends TestModel
 beforeEach(function () {
     app()->register(ActivitylogServiceProvider::class);
 
+    // The log looks up the signed-in user. Laravel 12's session guard triggers
+    // a deprecation on PHP 8.6, so use a guard without a session.
+    config(['auth.guards.web.driver' => 'token']);
+
     // Holds the columns of both v4 (batch_uuid) and v5 (attribute_changes).
     Schema::create('activity_log', function (Blueprint $table) {
         $table->id();
